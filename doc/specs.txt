@@ -1,0 +1,190 @@
+*specs.txt*                          Vim wrapper for the OpenSpec CLI
+
+==============================================================================
+CONTENTS                                                    *specs-contents*
+
+  1. Introduction ......................... |specs-introduction|
+  2. Requirements ......................... |specs-requirements|
+  3. Setup ................................ |specs-setup|
+  4. Configuration ........................ |specs-configuration|
+  5. Commands ............................. |specs-commands|
+  6. Dashboard ............................ |specs-dashboard|
+  7. fzf pickers .......................... |specs-fzf|
+  8. Vimscript API ........................ |specs-api|
+  9. Health ............................... |specs-health|
+
+==============================================================================
+1. INTRODUCTION                                         *specs-introduction*
+
+specs.vim is a thin wrapper around the OpenSpec CLI. It shells out to
+`openspec` asynchronously (|job_start()|), parses its `--json` output, and
+renders it — enabling spec-driven-development workflows without leaving Vim.
+
+Two surfaces are provided:
+  - The |:Specs| command with subcommands.
+  - Visual, list-style fzf pickers (see |specs-fzf|).
+
+This is a Vimscript port of specs.nvim; it keeps the same command surface and
+behaviour, with fzf in place of Telescope and |:SpecsHealth| in place of
+`:checkhealth`.
+
+OpenSpec: https://github.com/Fission-AI/OpenSpec
+
+==============================================================================
+2. REQUIREMENTS                                         *specs-requirements*
+
+  - Vim >= 8.2 (needs |job_start()|, |json_decode()|, |setbufline()|,
+    |win_execute()|). Neovim also works.
+  - The `openspec` CLI on your `$PATH`.
+  - fzf.vim (optional) — required only for the `changes`/`specs` pickers. All
+    other features work without it.
+
+==============================================================================
+3. SETUP                                                       *specs-setup*
+
+Calling setup is optional; sensible defaults apply without it. >vim
+
+    call specs#setup({})
+<
+With vim-plug: >vim
+
+    Plug 'junegunn/fzf'
+    Plug 'junegunn/fzf.vim'   " optional, enables the pickers
+    Plug 'TimboGP/specs.vim'
+<
+==============================================================================
+4. CONFIGURATION                                       *specs-configuration*
+
+                                                            *specs#setup()*
+specs#setup({opts})
+
+Defaults: >vim
+
+    call specs#setup({
+          \ 'cmd': 'openspec',
+          \ 'notify': 1,
+          \ 'picker': {
+          \   'mappings': {
+          \     'validate': '<C-v>',
+          \     'status':   '<C-s>',
+          \     'archive':  '<C-a>',
+          \     'new':      '<C-n>',
+          \   },
+          \ },
+          \ 'dashboard': {
+          \   'split': 'topleft 40vsplit',
+          \ },
+          \ })
+<
+`cmd`        Executable name or absolute path to the openspec binary.
+`notify`     When 0, silences all [specs] notifications.
+`picker`     `mappings` overrides in-picker/dashboard action keys. Keys are
+             given in Vim notation ('<C-v>'); the fzf pickers translate them
+             to fzf's own notation ('ctrl-v') automatically.
+`dashboard`  `split` is the command used to create the changes/specs tree
+             panel window (see |specs-dashboard|).
+
+==============================================================================
+5. COMMANDS                                                 *specs-commands*
+
+                                                                   *:Specs*
+:Specs [{sub}] [{args}]
+
+Subcommands (name arguments tab-complete from `openspec list`):
+
+  changes            Open the changes picker (also the no-arg default).
+  specs              Open the specs picker.
+  show {name}        Show a change/spec as markdown in a scratch buffer.
+  validate [{name}]  Validate one item, or all with no name (--all). Issues
+                     populate the quickfix list (`:copen`, `:cnext`/`:cprev`)
+                     with a best-effort file/line per issue.
+  status {name}      Artifact completion checklist for a change.
+  new [{name}]       Create a change (prompts for a name if omitted), then open
+                     its first ready artifact in a new tab, seeded from the
+                     schema template.
+  archive {name}     Archive a change (asks to confirm).
+  diff {name}        Diff a change's proposed spec deltas against the current
+                     specs, one tab per touched capability (`vert diffsplit`).
+  view               Open the navigable changes/specs dashboard (see below).
+  init [{args}]      Pass through to `openspec init`.
+
+                                                              *:SpecsHealth*
+:SpecsHealth         Print a diagnostic report (see |specs-health|).
+
+==============================================================================
+6. DASHBOARD                                               *specs-dashboard*
+
+`:Specs view` opens a persistent, collapsible tree panel over the current
+project's changes and specs — similar in spirit to plugins like undotree. It
+is native Vim UI: it stays open until you close it, and stays in sync with the
+rest of the plugin's actions.
+
+  - Top-level nodes are "Changes" and "Specs", built from `openspec list`.
+  - Expanding a change lazily fetches its artifact checklist (from
+    `openspec status --change`), showing each artifact's status icon and any
+    missing dependencies.
+  - Once unblocked, the "tasks" artifact expands further into its individual
+    `- [ ]`/`- [x]` checkboxes, parsed from tasks.md.
+  - Selecting a change or spec opens/refreshes a live markdown preview pane
+    (the `openspec show` output) in a split next to the tree.
+  - Selecting a task toggles its checkbox and saves tasks.md immediately —
+    through an already-open buffer for that file, if there is one, so it never
+    races unsaved edits.
+
+Keys (buffer-local, not user-configurable except where noted):
+
+  <CR>      Change/spec: open/update the preview pane.
+            Section or the "tasks" artifact: toggle expand/collapse.
+            Task: toggle its checkbox.
+  o / <Tab> Toggle expand/collapse of the node under the cursor.
+  d         On a change: open its spec delta diff (see |:Specs| diff).
+  R         Refresh data from the CLI (preserves expand state).
+  q         Close the dashboard and its preview pane.
+
+The validate/status/archive/new mappings are shared with the fzf pickers —
+see the `picker.mappings` config in |specs-configuration|.
+
+==============================================================================
+7. FZF PICKERS                                                    *specs-fzf*
+
+With fzf.vim installed, use: >
+
+    :Specs changes
+    :Specs specs
+<
+The preview pane shows rendered `openspec show` markdown for the highlighted
+item. In-picker mappings (configurable, see |specs-configuration|):
+
+  <CR>     Open full markdown detail in a split.
+  <C-v>    Validate the selected item.
+  <C-s>    Show artifact status.
+  <C-a>    Archive the selected change (confirm).
+  <C-n>    Create a new change.
+
+If fzf.vim is not installed, the picker commands print a notice and no-op;
+use |:Specs| view and the other subcommands instead.
+
+==============================================================================
+8. VIMSCRIPT API                                                 *specs-api*
+
+>vim
+    call specs#changes()               " open the changes picker
+    call specs#specs()                 " open the specs picker
+    call specs#show('add-user-auth')   " markdown detail
+    call specs#validate('add-user-auth')
+    call specs#status('add-user-auth')
+    call specs#new_change('my-change') " or specs#new_change() to be prompted
+    call specs#archive('add-user-auth')
+    call specs#view()                  " open the dashboard
+<
+==============================================================================
+9. HEALTH                                                    *specs-health*
+
+>
+    :SpecsHealth
+<
+Reports whether the `openspec` binary is found (and its version), whether
+fzf.vim is available, and whether the current directory is inside an OpenSpec
+project (an `openspec/` directory found by walking upward).
+
+vim:tw=78:ts=8:noet:ft=help:norl:

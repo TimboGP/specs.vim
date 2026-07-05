@@ -1,0 +1,8 @@
+# Vim
+tags
+
+# Auto-generated help tags
+doc/tags
+
+# OS
+.DS_Store
